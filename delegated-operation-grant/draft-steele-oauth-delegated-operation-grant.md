@@ -62,17 +62,19 @@ how a web server can establish a delegated session for a browser.
 
 # Introduction
 
-A user authorizes an agent on a personal device to read order history.
-The agent opens the merchant's website in a cloud browser. How can the
-merchant honor the user's decision without giving the browser the user's
-password or a copy of the user's signed-in session?
+An agent may use a workload, such as a cloud browser or a remote API
+client, to perform a task on a user's behalf. Giving the workload the
+user's credentials or an existing session can allow it to perform
+operations beyond those the user approved or retain access after the
+task ends.
 
-The trusted platform is the OAuth client that requests and holds the
-Delegated Operation Grant. A workload is an instance of software that performs
-a task for the agent, such as a cloud browser or a remote API client.
-The platform vouches for a particular request from that workload.
-The service decides whether to allow the request and enforces the
-resulting limits. The grant stays on the platform.
+This document defines the Delegated Operation Grant (DOG), a signed
+OAuth 2.0 grant that binds the user's approval to a specific service,
+a set of operations, and a key held by a trusted platform. The platform
+acts as the OAuth client and proves possession of the key when it
+requests a web session or access token for a workload. The service
+enforces the permitted operations and lifetime of that access. The
+platform keeps the grant and private key out of the workload.
 
 {::boilerplate bcp14-tagged}
 
