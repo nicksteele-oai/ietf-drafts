@@ -45,61 +45,64 @@ informative:
 --- abstract
 
 This document defines the Delegated Operation Grant (DOG), an OAuth 2.0
-authorization grant that lets an agent running in a less trusted environment
-request access to a service on a user's behalf. After the user authenticates
-and authorizes a set of operations, the authorization server verifies an
-identity assertion or attestation from the user's device or platform. It
-issues a signed JSON Web Token (JWT) binding the user's authorization to the
-intended service and a key controlled by the trusted platform.
-
-The platform stores the grant and can use it to authorize a web session for
-an agent's cloud browser or an access token for a remote API client. It can
-limit the operations and lifetime of either form of access for each task.
-This document specifies the grant, the checks required to redeem it, and
-how a web server can establish a delegated session for a browser.
+authorization grant for access to a service on behalf of a user by a
+workload operating through a trusted platform. The grant binds the
+operations authorized by the user to a protected resource and a key
+controlled by the platform. The platform presents the grant and proves
+possession of the key to obtain a web session or access token for the
+workload. The authorization server verifies identity evidence from the
+user's device or platform before issuing the grant. The service enforces
+the limits of the grant when authorizing workload access.
 
 --- middle
 
 # Introduction
 
-An agent may use a workload, such as a cloud browser or a remote API
-client, to perform a task on a user's behalf. Giving the workload the
-user's credentials or an existing session can allow it to perform
-operations beyond those the user approved or retain access after the
+A platform that executes workloads on behalf of users needs to obtain
+access to protected resources for each workload. A workload can be a
+cloud browser or a remote API client. Providing the workload with the
+user's credentials or an existing user session can authorize operations
+beyond those approved for the workload and can permit access after the
 task ends.
 
 This document defines the Delegated Operation Grant (DOG), a signed
-OAuth 2.0 grant that binds the user's approval to a specific service,
-a set of operations, and a key held by a trusted platform. The platform
-acts as the OAuth client and proves possession of the key when it
-requests a web session or access token for a workload. The service
-enforces the permitted operations and lifetime of that access. The
-platform keeps the grant and private key out of the workload.
+OAuth 2.0 authorization grant that represents a user's approval of a set
+of operations at a protected resource. The trusted platform requests
+and holds the DOG as the OAuth client. The platform presents the grant
+and proves possession of the associated key when requesting a session
+or access token for a workload. The service determines the permitted
+operations and lifetime of the resulting access.
+
+The platform protects the grant and its private key from the workload.
+The workload requests access through the platform. The service enforces
+the limits of the grant and the platform's request on each operation.
 
 {::boilerplate bcp14-tagged}
 
 # Overview
 
-The user approves access to order history once. The platform can then
-request five minutes of read access for a cloud browser today and for
-an API client tomorrow, provided the grant is still valid. Each time,
-the merchant checks the grant and decides whether to allow that task.
-The merchant can deny the second request even if it allowed the first.
+The DOG is issued to the platform after the user authorizes access to
+a protected resource. The platform can subsequently request access for
+a workload within the scope and lifetime of the grant. The authorization
+server or web server validates the grant and the platform's proof of
+possession before issuing a credential for the workload.
 
 ## Obtaining a DOG
 
-The platform requests permission to read orders at the merchant. The
-issuing authorization server verifies the user's approval and the
-platform's identity and binds the DOG to the platform's key. The platform
-keeps both the DOG and the private key. The user can close the sign-in
-window before the cloud browser starts.
+The platform requests authorization for a set of operations at a
+protected resource. The issuing authorization server verifies the user's
+approval and the platform's identity and binds the DOG to the platform's
+key. The platform retains the DOG and the private key for subsequent
+requests. The user need not maintain an interactive sign-in session
+while the workload executes.
 
 ## Using a DOG
 
-The workload asks the platform to read an order. The platform selects
-the grant for that user, workload, and merchant. It proves possession
-of the key when it presents the grant. The next step depends on how
-the merchant accepts requests.
+The workload requests access to the resource through the platform. The
+platform selects the grant for the user, workload, and resource and
+presents it with proof of possession of the associated key. The following
+examples show the platform obtaining an access token for an API and a
+session cookie for a web server.
 
 ~~~ ascii-art
 Workload          Platform          Authorization server       API
@@ -129,70 +132,75 @@ Cloud browser     Platform                         Web server
 ~~~
 {: title="The platform holds the delegated session cookie"}
 
-Both examples show the platform forwarding requests. It can reuse a
-valid credential for subsequent requests in the same authorized context.
-Only the platform needs the DOG. A deployment can also let an isolated
-browser use its own delegated session as described in {{use-web}}.
+The platform can reuse a valid credential for subsequent requests in the
+same authorized context. The platform can also provision an isolated
+browser with a delegated session as described in {{use-web}}.
 
 # Authorization and Issuance
 
-In the authorization code flow, the platform requests access to a service
-and a set of operations at the authorization server's authorization
-endpoint (illustrated here as `/authorize`). The endpoint coordinates
-user authentication
+In the authorization code flow, the platform sends an authorization
+request to the authorization endpoint for a protected resource and a set
+of operations. The authorization server coordinates user authentication
 and authorization and returns the OAuth authorization response to the
-platform ({{RFC6749}}, {{RFC9700}}). This document leaves the sign-in and
-consent procedures, response handling, and evidence format to the deployment.
+platform ({{RFC6749}}, {{RFC9700}}). The procedures for authentication,
+consent, response handling, and the format of identity evidence are
+deployment specific.
 
-Before issuing a DOG, the server MUST verify an identity assertion or
-attestation from the user's device or platform under its trust policy.
-It MUST establish that the authenticated user's approval, the verified
-identity, and the platform's proof key belong to the same authorization
-transaction. If the device and platform differ, the server MUST verify that
-the device authorized that platform and key. Evidence of device identity
-alone cannot establish user consent.
+Before issuing a DOG, the authorization server MUST verify an identity
+assertion or attestation from the user's device or platform according to
+its trust policy. The authorization server MUST establish that the
+authenticated user's approval, the verified identity, and the platform's
+proof key refer to the same authorization transaction. If the device and
+platform differ, the authorization server MUST verify that the device
+authorized the platform and key. Device identity evidence alone does
+not establish user consent.
 
-The server delivers the DOG to the authenticated platform over a protected
-channel. For example, the authorization response can carry an authorization
-code that the platform redeems at the token endpoint. The DOG MUST NOT
-appear in a redirect URL. This document defines no new OAuth response type.
+The authorization server delivers the DOG to the authenticated platform
+over a protected channel. The authorization response can, for example,
+carry an authorization code that the platform redeems at the token
+endpoint. The DOG MUST NOT appear in a redirect URL. This document defines
+no new OAuth response type.
 
 ## Issuance Using Token Exchange
 
-An alternative described in {{DOG-EXCHANGE}} uses OAuth 2.0 Token Exchange
-({{RFC8693}}). The platform presents a Workload Authorization Grant
-({{I-D.carleton-workload-authz-grant}}) identifying the workload and a
-subject token identifying the user. The workload identity tells the
-issuer who will perform the task. Neither token alone establishes that
-the user approved the requested operations.
+{{DOG-EXCHANGE}} describes an issuance flow using OAuth 2.0 Token
+Exchange ({{RFC8693}}). The platform presents a Workload Authorization
+Grant ({{I-D.carleton-workload-authz-grant}}) identifying the workload
+and a subject token identifying the user. The Workload Authorization
+Grant identifies the workload performing the task. The subject token
+identifies the user on whose behalf the workload acts. The authorization
+server verifies the user's approval of the requested operations before
+issuing the DOG.
 
-If the issuer can verify an existing approval and the required identity
-and key bindings, it can issue the DOG immediately. Otherwise, it can
-defer the response ({{I-D.ietf-oauth-deferred-token-response}}). For
-example, the platform directs the user to the issuer's interaction URI
-to review the request and polls for the result. The issuer binds the approval
-to the pending request and the same platform key. A pending response confers
-no access.
+The authorization server can issue the DOG immediately if it can verify
+an existing approval and the required identity and key bindings. Otherwise,
+it can defer the response ({{I-D.ietf-oauth-deferred-token-response}}).
+For example, the platform directs the user to the authorization server's
+interaction URI to review the request and polls for the result. The
+authorization server binds the approval to the pending request and the
+same platform key. A pending response confers no access.
 
-This example leaves the exchange parameters to the issuance profile.
-The same issuance checks apply in either flow. A workload acting solely
-on its own behalf is outside this document's user delegation model.
+The exchange parameters are left to the issuance profile. The
+issuance checks in this section apply to both flows. A workload acting
+solely on its own behalf is outside the scope of this document.
 
 # Delegated Operation Grant
 
-The DOG follows the JWT structure of the Identity Assertion JWT
-Authorization Grant (ID-JAG, {{I-D.ietf-oauth-identity-assertion-authz-grant}}).
-The authorization server that accepts the DOG for the service is the
-resource authorization server. It can also be the issuer of the DOG.
-A web server can perform the resource authorization server role itself.
-In that case, its configured issuer identifier is the audience. The
-resource remains the website to which access is granted.
+The DOG is a signed JWT used as an authorization grant. Its structure
+follows the Identity Assertion JWT Authorization Grant (ID-JAG,
+{{I-D.ietf-oauth-identity-assertion-authz-grant}}). The resource
+authorization server accepts the DOG for the protected resource and
+can also be the issuer of the DOG. A web server can perform the role
+of resource authorization server. In that case, the audience is the
+web server's configured issuer identifier and the resource identifies
+the website for which access is granted.
 
 The issuer MUST sign the JWT ({{RFC7519}}) and set the protected JOSE
-header parameter `typ` ({{RFC7515}}) to `oauth-dog+jwt`. This type is
-reserved for DOGs within this profile. A DOG requires a platform proof
-key, a single protected resource, and an explicit set of operations.
-It does not use the ID-JAG type or prescribe the ID-JAG exchange.
+header parameter `typ` ({{RFC7515}}) to `oauth-dog+jwt`. This type
+identifies a DOG and is distinct from the ID-JAG type. A DOG MUST
+identify a platform proof key, a single protected resource, and an
+explicit set of operations. This document does not prescribe the
+ID-JAG exchange.
 
 The JWT MUST contain the following claims.
 
@@ -218,56 +226,65 @@ reject ambiguous matches. The workload cannot select another user's grant.
 
 # Requesting Workload Access {#requesting-workload-access}
 
-A workload requests access for a task through the platform. The platform
-checks the request against the user's task and current policy. It MAY
-request fewer operations or a shorter lifetime than the DOG allows.
+The workload requests access for a task through the platform. The
+platform checks the request against the user's task and current policy.
+The platform MAY request a subset of the operations or a shorter lifetime
+than the DOG permits.
 
 The resource authorization server MUST reject a missing or incorrect
-`typ`, including `oauth-id-jag+jwt`. It MUST validate the signature using
-an allowed algorithm and a key associated with an issuer trusted to
-delegate access for this user, client, and resource ({{RFC8725}}).
-It MUST check all required claims and revocation status. It MUST reject
-an expired grant, an `exp` at or before `iat`, or an `iat` in the future
-beyond allowed clock skew.
+`typ` header parameter, including `oauth-id-jag+jwt`. It MUST validate
+the signature using an allowed algorithm and a key associated with an
+issuer trusted to delegate access for the user, client, and resource
+({{RFC8725}}). It MUST verify all required claims and revocation status.
+It MUST reject an expired grant, an `exp` at or before `iat`, or an
+`iat` in the future beyond the allowed clock skew.
 
-The server MUST compare `aud` to its issuer identifier and `resource` to
-the requested resource using exact string comparison. It MUST reject
-either mismatch and verify that `client_id` identifies the requesting
-platform. It MUST resolve the user in the issuer's namespace and restrict
-the resulting access to the named resource.
+The resource authorization server MUST compare `aud` to its issuer
+identifier and `resource` to the requested resource using exact string
+comparison. It MUST reject either mismatch and verify that `client_id`
+identifies the requesting platform. It MUST resolve the user in the
+issuer's namespace and restrict access to the named resource.
 
-The server MUST verify fresh proof of possession of the platform key. The proof MUST
-cover this grant, the intended workload, and the requested limits. The service MUST
-reject a replayed proof or a request whose limits it cannot enforce.
+The resource authorization server MUST verify fresh proof of possession
+of the platform key. The proof MUST cover the grant, intended workload,
+and requested limits. The service MUST reject a replayed proof or a
+request whose limits it cannot enforce.
 
 The service MUST limit access to the named user and to operations allowed
 by the grant, the platform's request, and current service policy. Access
-MUST expire by the earlier of the grant's expiry and any requested deadline.
-Renewal MUST preserve these limits and requires a current authorization
-decision. The service MUST NOT accept the DOG itself as an API access token.
+MUST expire by the earlier of the grant's expiry and any requested
+deadline. Renewal MUST preserve these limits and requires a current
+authorization decision. The service MUST NOT accept the DOG as an API
+access token.
 
 ## At a Resource Authorization Server
 
-For API access, the platform presents the DOG and proof to the resource
-authorization server. The server issues an access token for the API.
-The platform can attach the token as it forwards each request. If the
-token is DPoP-bound ({{RFC9449}}), the platform also generates a new
-DPoP proof for each API request. A proof for the token endpoint cannot
-be reused at the API.
+For API access, the platform presents the DOG and proof of possession
+to the resource authorization server. The resource authorization server
+validates the grant and proof as described in {{requesting-workload-access}}
+and issues an access token for the API. The platform can include the
+access token in requests forwarded to the resource server.
+
+If the access token is DPoP-bound ({{RFC9449}}), the platform generates
+a new DPoP proof for each API request. The proof for the token endpoint
+cannot be reused at the resource server.
 
 ## At a Web Server {#use-web}
 
-A merchant that uses cookies can accept a DOG directly at a dedicated
-HTTPS endpoint. The web server performs all the checks in
-{{requesting-workload-access}} before it creates a session. It MUST NOT
-accept a DOG addressed to a different authorization server, even if the
-`resource` names its own website. Ordinary website requests carry the
-session cookie, never the DOG.
+A web server can act as the resource authorization server and accept
+the DOG at a dedicated HTTPS endpoint. The web server MUST perform the
+validation and authorization checks in {{requesting-workload-access}}
+before issuing a session cookie. The `aud` claim MUST identify the
+web server in its role as resource authorization server. The web server
+uses the session cookie to authorize subsequent requests to the protected
+resource.
 
-For example, the platform sends the following request to an endpoint
-configured for the merchant. The path, field names, and proof format
-are illustrative. The grant, digest, and signature fields are
-abbreviated and the message length is omitted.
+### Example Request
+
+The following non-normative example shows a platform request for a
+session with a maximum lifetime of 300 seconds. The endpoint, request
+members, and proof format are illustrative. The grant, digest, and
+signature are abbreviated and the message length is omitted.
 
 ~~~ http-message
 POST /delegated-sessions HTTP/1.1
@@ -286,26 +303,26 @@ Signature: sig1=:...:
 }
 ~~~
 
-Here the platform requests at most 300 seconds of access. It uses an
-HTTP Message Signature ({{RFC9421}}) with the key identified by `cnf`.
-The platform signs the method, target URI, content type, and
-`Content-Digest` ({{RFC9530}}) with a creation time and a fresh nonce
-as signature parameters. The server recomputes the digest over
-the received body, checks the signature and creation time, and rejects
-reuse of the signed nonce. This binds the grant, browser identifier,
-and limits to one request. A proof covering only the method and URI
-would leave the body unprotected.
+The example uses an HTTP Message Signature ({{RFC9421}}) with the key
+identified by `cnf`. The platform signs the method, target URI, content
+type, and `Content-Digest` ({{RFC9530}}) with a creation time and a
+fresh nonce as signature parameters. The server recomputes the digest
+over the received body, verifies the signature and creation time, and
+rejects reuse of the signed nonce. The signed content includes the
+grant, workload identifier, and requested limits.
 
-On success the server MUST create a fresh session for the authorized
-user and workload, independent of any existing user session. It MUST
-associate the session with the grant and enforce its effective operations
-and expiry on the server. It MUST return a new, unpredictable
-session identifier in a `Secure`, `HttpOnly` cookie scoped to the
-issuing host ({{RFC6265}}). If validation fails, the server MUST NOT
-create or upgrade a session.
+### Session Issuance
+
+On successful validation, the web server MUST create a new session
+for the authorized user and workload, independent of any existing user
+session. It MUST associate the session with the grant and enforce the
+effective operations and expiry on the server. It MUST return a new,
+unpredictable session identifier in a `Secure`, `HttpOnly` cookie scoped
+to the issuing host ({{RFC6265}}). If validation fails, the web server
+MUST NOT create or upgrade a session.
 
 If at least 300 seconds remain on the grant and policy permits the
-requested lifetime, the server can send the following response.
+requested lifetime, the web server can return the following response.
 
 ~~~ http-message
 HTTP/1.1 200 OK
@@ -314,10 +331,13 @@ Set-Cookie: sid=opaque; Secure; HttpOnly; Path=/; Max-Age=300
 Content-Length: 0
 ~~~
 
+### Session Use
+
 In the forwarding example, the platform stores the cookie by user,
 tenant, workload, and grant. It consumes the `Set-Cookie` header and
-sends the cookie only on matching requests to the intended service.
-For example, it forwards the browser's request over HTTPS as follows.
+includes the cookie only in matching requests to the intended service.
+For example, the platform forwards the browser's request over HTTPS
+as follows.
 
 ~~~ http-message
 GET /orders/42 HTTP/1.1
@@ -325,45 +345,55 @@ Host: shop.example
 Cookie: sid=opaque
 ~~~
 
-Alternatively, the platform can place the new cookie in an isolated
-cookie jar for that browser. How the platform provisions the browser
-is outside this document's scope. Neither approach transfers the user's
-login cookies.
+Alternatively, the platform can provision the cookie in an isolated
+cookie jar for the browser. Browser provisioning is outside the scope
+of this document. Neither method transfers the user's login cookies.
 
-The merchant returns order 42 if it belongs to the authorized user.
-`POST /orders/42/cancel` fails even if the browser sends the same valid
-cookie. Hiding the cancel button would leave the operation accessible
-to a workload that constructs the request itself.
+For a grant with scope `orders.read`, the web server returns order 42
+if it belongs to the authorized user. The web server rejects
+`POST /orders/42/cancel` under the same session because the operation
+is outside the authorized scope. The web server enforces the restriction
+on the request regardless of the browser interface.
 
 # Security and Privacy Considerations
 
-Binding the DOG to the platform key does not bind a resulting session cookie
-or access token to the workload. A stolen bearer credential can be used
-within its limits. The service MUST enforce those limits on each operation,
-including any operation that could create a more privileged session.
+## Credential Binding and Enforcement
 
-A platform MUST select the redemption endpoint from trusted configuration
-and MUST NOT forward a DOG across redirects. It MUST isolate delegated cookies
-by user, tenant, workload, and grant and discard them on withdrawal of
-authorization. Cookie expiry alone cannot end access because a client
-can replay a saved cookie. The web server MUST reject the session at or after
-its server-side deadline and protect state-changing requests against
-cross-site request forgery.
+The DOG is bound to the platform key. A resulting session cookie or
+access token can be a bearer credential. An attacker who obtains such
+a credential can exercise the operations it permits. The service MUST
+enforce the limits of the grant on each operation, including operations
+that could create a more privileged session.
 
-Approval of a class of operations does not establish approval of specific
-transaction terms. Where individual approval is required, the service MUST
-check the target and arguments and prevent duplicate effects. See
-{{I-D.rosomakho-oauth-txn-challenge}} for one approach.
+The platform MUST select the redemption endpoint from trusted
+configuration and MUST NOT forward the DOG across redirects. It MUST
+isolate delegated cookies by user, tenant, workload, and grant and
+discard them on withdrawal of authorization. The web server MUST
+enforce the session deadline independently of cookie expiry because a
+client can replay a saved cookie. The web server MUST protect
+state-changing requests against cross-site request forgery.
 
-When the user withdraws authorization, the platform MUST stop using the
-grant, discard pending results, and request revocation. The service MUST
-reject new requests under a revoked grant. Existing sessions or access
-tokens may remain usable until expiry unless the service checks current
-authority at the point of use. A new grant MUST NOT reactivate an old one.
+## Transaction Authorization
 
-The issuer SHOULD use service-specific user identifiers and omit raw device
-evidence from the DOG. Implementations MUST keep credentials and private
-keys out of logs.
+Approval of a class of operations does not establish approval of
+specific transaction terms. Where individual approval is required, the
+service MUST check the target and arguments and prevent duplicate
+effects. {{I-D.rosomakho-oauth-txn-challenge}} describes one approach.
+
+## Withdrawal of Authorization
+
+When the user withdraws authorization, the platform MUST stop using
+the grant, discard pending results, and request revocation. The service
+MUST reject new requests under a revoked grant. Existing sessions or
+access tokens can remain usable until expiry unless the service checks
+current authority at the point of use. A new grant MUST NOT reactivate
+an old grant.
+
+## Privacy
+
+The issuer SHOULD use service-specific user identifiers and omit raw
+device evidence from the DOG. Implementations MUST keep credentials
+and private keys out of logs.
 
 # IANA Considerations
 
